@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { loadScheduleUrl, readScheduleQuery, scheduleUrl } from "./share";
+import type { State } from "./model";
+const state = (): State => ({
+  version: 1,
+  name: "非共有",
+  date: "2026-11-28",
+  status: "ended",
+  records: [{ id: "a", started: 1, ended: 2 }],
+  sessions: [
+    { id: "a", title: "日本語 & + # ? / 🎤", start: "10:00", end: "10:30" },
+    { id: "b", title: "質疑", start: "10:30", end: "11:00" },
+  ],
+});
+const query = (data: unknown) =>
+  new URLSearchParams({ schedule: JSON.stringify(data) }).toString();
+describe("予定表URL", () => {
+  it("日本語・記号・連続した時刻を往復でき、実績や内部IDは共有しない", () => {
+    const s = state();
+    const url = new URL(
+      scheduleUrl("https://example.com/repo/?other=1#top", s),
+    );
+    const sessions = readScheduleQuery(url.search)!;
+    expect(
+      sessions.map(({ title, start, end }) => ({ title, start, end })),
+    ).toEqual(
+      s.sessions.map(({ title, start, end }) => ({ title, start, end })),
+    );
+    expect(sessions[0].id).not.toBe("a");
+    expect(url.pathname).toBe("/repo/");
+    expect(url.searchParams.get("other")).toBe("1");
+    const payload = JSON.parse(url.searchParams.get("schedule")!);
+    expect(Object.keys(payload)).toEqual(["v", "t", "s"]);
+    expect(payload.v).toBe(2);
+    expect(payload.t).toEqual([600, 630, 660]);
+    expect(payload.s).toEqual(s.sessions.map((session) => session.title));
+  });
+  it("クエリーなし、破損、形式不正、未対応版、重複を判別する", () => {
+    expect(readScheduleQuery("?other=1")).toBeNull();
+    for (const q of [
+      "?schedule=no",
+      query({ version: 2, sessions: [] }),
+      query({ v: 2, t: [600, 610], s: [null] }),
+      query({ v: 2, t: [], s: [] }),
+      "?schedule=a&schedule=b",
+    ])
+      expect(() => readScheduleQuery(q)).toThrow();
+  });
+  it("空タイトル、重複時刻、不正時刻、長すぎるデータを拒否する", () => {
+    const s = state();
+    s.sessions[0].title = "";
+    expect(() => scheduleUrl("https://example.com/", s)).toThrow();
+    s.sessions[0].title = "講演";
+    s.sessions[1].start = "10:20";
+    expect(() =>
+      readScheduleQuery(
+        query({ v: 2, t: [600, 590, 660], s: s.sessions.map((s) => s.title) }),
+      ),
+    ).toThrow();
+    s.sessions[1].start = "99:00";
+    expect(() =>
+      readScheduleQuery(
+        query({
+          v: 2,
+          t: [600, 1440, 1500],
+          s: s.sessions.map((s) => s.title),
+        }),
+      ),
+    ).toThrow();
+    expect(() => readScheduleQuery("?schedule=" + "a".repeat(64001))).toThrow();
+  });
+  it("既存のscheduleを置き換える", () => {
+    const url = new URL(
+      scheduleUrl("https://example.com/docs/?schedule=old", state()),
+    );
+    expect(url.searchParams.getAll("schedule")).toHaveLength(1);
+  });
+});
+
+it("有効なURLは保存済み予定と実績を置き換えて開始前にし、保存済みデータを読まない", () => {
+  const previous = state();
+  let calls = 0;
+  const fallback = () => {
+    calls++;
+    return { state: previous, error: "保存エラー" };
+  };
+  const result = loadScheduleUrl(
+    new URL(scheduleUrl("https://example.com/", previous)).search,
+    fallback,
+  );
+  expect(result.imported).toBe(true);
+  expect(result.error).toBe("");
+  expect(result.state.records).toEqual([]);
+  expect(result.state.status).toBe("idle");
+  expect(calls).toBe(0);
+  expect(result.state.sessions[0].title).toBe(previous.sessions[0].title);
+});
+it("不正URLとクエリーなしでは保存済み予定・進行を維持する", () => {
+  const previous = state();
+  const fallback = () => ({ state: previous, error: "" });
+  const invalid = loadScheduleUrl("?schedule=broken", fallback);
+  expect(invalid.state).toBe(previous);
+  expect(invalid.imported).toBe(false);
+  expect(invalid.error).not.toBe("");
+  const absent = loadScheduleUrl("", fallback);
+  expect(absent.state).toBe(previous);
+  expect(absent.error).toBe("");
+});
+
+describe("境界時刻による短縮URL", () => {
+  it("旧形式は取り込まず、既存の予定を維持する", () => {
+    const previous = state();
+    const legacy = query({ version: 1, sessions: previous.sessions });
+    expect(() => readScheduleQuery(legacy)).toThrow();
+    const result = loadScheduleUrl(legacy, () => ({
+      state: previous,
+      error: "",
+    }));
+    expect(result.state).toBe(previous);
+    expect(result.imported).toBe(false);
+    expect(result.error).not.toBe("");
+  });
+  it.each([
+    { v: 2, t: [600, 610], s: ["A", "B"] },
+    { v: 2, t: [600, 600], s: ["A"] },
+    { v: 2, t: [610, 600], s: ["A"] },
+    { v: 2, t: [-1, 600], s: ["A"] },
+    { v: 2, t: [600, 1440], s: ["A"] },
+    { v: 2, t: [600.5, 610], s: ["A"] },
+    { v: 2, t: ["600", 610], s: ["A"] },
+    { v: 2, t: [600, 610], s: [""] },
+    { v: 2, t: [600, 610], s: [null] },
+    { v: 2, t: [600], s: [] },
+  ])("壊れた短縮データを拒否する: %j", (payload) =>
+    expect(() => readScheduleQuery(query(payload))).toThrow(),
+  );
+  it("1件と日内両端の時刻も欠落なく復元する", () => {
+    const s = {
+      ...state(),
+      sessions: [
+        { id: "a", title: "長時間のイベント 🎤", start: "00:00", end: "23:59" },
+      ],
+    };
+    expect(
+      readScheduleQuery(
+        new URL(scheduleUrl("https://example.com/", s)).search,
+      )![0],
+    ).toMatchObject({
+      title: s.sessions[0].title,
+      start: "00:00",
+      end: "23:59",
+    });
+  });
+});
