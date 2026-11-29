@@ -15,6 +15,7 @@ import {
   initial,
   insertSessionBefore,
   load,
+  returnToPreviousSession,
   startSession,
   togglePause,
   validate,
@@ -231,6 +232,11 @@ function App() {
         editing={editing}
         onStart={run}
         onStep={step}
+        onBack={() => {
+          const at = Date.now();
+          setNow(at);
+          setState((s) => returnToPreviousSession(s, at));
+        }}
         onPause={() => {
           const at = Date.now();
           setNow(at);
@@ -281,7 +287,7 @@ function App() {
           <>
             <p className="edit-note">
               {state.status === "running"
-                ? "タイマーは継続中です。現在の開始実績を保って変更を適用します。切り替え・中断・再開・完了は編集を完了してから操作してください。"
+                ? "タイマーは継続中です。現在の開始実績を保って変更を適用します。切り替え・前へ戻る・中断・再開・完了は編集を完了してから操作してください。"
                 : "タイトルと予定時刻を入力し、変更を適用してください。"}
             </p>
           </>

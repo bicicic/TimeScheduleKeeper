@@ -9,6 +9,7 @@ import {
   insertSessionBefore,
   metrics,
   restoreCheckpoint,
+  returnToPreviousSession,
   startSession,
   timestamp,
   togglePause,
@@ -131,6 +132,116 @@ describe("予定と進行", () => {
     const ended = advance(s, at("10:50"), true);
     expect(ended.status).toBe("ended");
     expect(advance(ended, at("10:51"))).toBe(ended);
+  });
+});
+
+describe("前のセッションに戻る", () => {
+  it("切り替えを取り消し、元の経過時間・開始時刻・中断累計を保持する", () => {
+    const s = startSession(state(), "a", at("10:00"));
+    const resumed = togglePause(togglePause(s, at("10:02")), at("10:04"));
+    const next = advance(resumed, at("10:10"));
+    const back = returnToPreviousSession(next, at("10:12"));
+    expect(back.status).toBe("running");
+    expect(back.sessions).toEqual(s.sessions);
+    expect(back.records).toEqual([
+      {
+        id: "a",
+        started: at("10:00"),
+        ended: undefined,
+        pausedAt: undefined,
+        pausedMs: 240000,
+      },
+    ]);
+    expect(
+      metrics(back.sessions[0], back.records[0], date, at("10:12")),
+    ).toMatchObject({ elapsed: 480000, remaining: 1320000, startDelay: 0 });
+    expect(
+      metrics(back.sessions[0], back.records[0], date, at("10:13")).elapsed,
+    ).toBe(540000);
+    expect(next.records).toHaveLength(2);
+    expect(next.records[0].ended).toBe(at("10:10"));
+    // 戻る前の開始時刻を再利用せず、次へ進んだ時点で記録し直す。
+    const forward = advance(back, at("10:15"));
+    expect(forward.records[1]).toEqual({ id: "b", started: at("10:15") });
+    expect(
+      metrics(forward.sessions[0], forward.records[0], date, at("11:00"))
+        .elapsed,
+    ).toBe(660000);
+  });
+  it("中断中に戻った場合は前のセッションも中断状態で復元する", () => {
+    const next = advance(startSession(state(), "a", at("10:00")), at("10:10"));
+    const paused = togglePause(next, at("10:11"));
+    const back = returnToPreviousSession(paused, at("10:20"));
+    expect(back.records[0].pausedAt).toBe(at("10:20"));
+    expect(
+      metrics(back.sessions[0], back.records[0], date, at("10:30")).elapsed,
+    ).toBe(600000);
+    expect(advance(back, at("10:30"))).toBe(back);
+    const resumed = togglePause(back, at("10:30"));
+    expect(
+      metrics(resumed.sessions[0], resumed.records[0], date, at("10:31"))
+        .elapsed,
+    ).toBe(660000);
+  });
+  it("繰り返し戻っても過去の実績と経過時間が重複しない", () => {
+    const s = state();
+    s.sessions.push({ id: "c", title: "閉会", start: "10:50", end: "11:10" });
+    const second = advance(startSession(s, "a", at("10:00")), at("10:10"));
+    const third = advance(second, at("10:15"));
+    const back = returnToPreviousSession(third, at("10:20"));
+    expect(back.records[0]).toEqual(third.records[0]);
+    expect(
+      metrics(back.sessions[1], back.records[1], date, at("10:21")).elapsed,
+    ).toBe(360000);
+    const first = returnToPreviousSession(back, at("10:21"));
+    expect(first.records).toHaveLength(1);
+    expect(
+      metrics(first.sessions[0], first.records[0], date, at("10:21")).elapsed,
+    ).toBe(600000);
+    expect(returnToPreviousSession(first, at("10:22"))).toBe(first);
+  });
+  it("全完了後は最後のセッションのみ再開し、1件の予定でも戻れる", () => {
+    const s = state();
+    s.sessions = s.sessions.slice(0, 1);
+    const ended = advance(startSession(s, "a", at("10:00")), at("10:35"));
+    const back = returnToPreviousSession(ended, at("10:40"));
+    expect(back.status).toBe("running");
+    expect(
+      metrics(back.sessions[0], back.records[0], date, at("10:40")),
+    ).toMatchObject({ elapsed: 2100000, overtime: 300000 });
+    expect(advance(back, at("10:41")).status).toBe("ended");
+    const all = advance(
+      advance(startSession(state(), "a", at("10:00")), at("10:30")),
+      at("10:50"),
+    );
+    const last = returnToPreviousSession(all, at("11:00"));
+    expect(last.records[0]).toEqual(all.records[0]);
+    expect(last.records[1].id).toBe("b");
+    expect(last.records[1].ended).toBeUndefined();
+  });
+  it("戻った後も保存・復元でき、ページを閉じていた時間は加算しない", () => {
+    const next = advance(startSession(state(), "a", at("10:00")), at("10:10"));
+    const back = returnToPreviousSession(
+      checkpoint(next, at("10:11")),
+      at("10:15"),
+    );
+    expect(back.checkpointAt).toBeUndefined();
+    const saved = JSON.parse(JSON.stringify(checkpoint(back, at("10:16"))));
+    const restored = restoreCheckpoint(saved, at("11:00"));
+    expect(restored.records).toHaveLength(1);
+    expect(
+      metrics(restored.sessions[0], restored.records[0], date, at("11:00"))
+        .elapsed,
+    ).toBe(660000);
+    expect(validate(restored)).toEqual([]);
+  });
+  it("開始前・先頭の進行中・実績のない状態では変更しない", () => {
+    const idle = state();
+    expect(returnToPreviousSession(idle, at("10:00"))).toBe(idle);
+    const first = startSession(idle, "a", at("10:00"));
+    expect(returnToPreviousSession(first, at("10:01"))).toBe(first);
+    const empty = { ...idle, status: "ended" as const };
+    expect(returnToPreviousSession(empty, at("11:00"))).toBe(empty);
   });
 });
 

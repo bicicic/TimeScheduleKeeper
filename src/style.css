@@ -779,10 +779,21 @@ main {
   justify-content: space-between;
 }
 
-.dashboard-footer .clear-results {
-  order: 1;
-  align-self: stretch;
-  white-space: nowrap;
+/* 右側の中断・戻るは余白を挟み、残りの高さを等分する。 */
+.dashboard-controls {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 8px;
+  flex: 0 0 clamp(130px, calc(var(--display-width, 100vw) * 0.16), 220px);
+  min-width: 0;
+}
+.dashboard-controls .end {
+  padding: 8px 12px;
+  min-height: 0;
+  font-size: clamp(11px, calc(var(--display-width, 100vw) * 0.012), 16px);
+}
+.dashboard-controls .previous-session {
+  font-size: clamp(11px, calc(var(--display-width, 100vw) * 0.011), 14px);
 }
 
 .time-dialog {

@@ -100,6 +100,7 @@ describe("表示コンポーネントの回帰確認", () => {
       onStep: noop,
       onClear: noop,
       onPause: noop,
+      onBack: noop,
     };
     const before = renderToStaticMarkup(
       <Dashboard {...props} state={fixture()} />,
@@ -108,6 +109,7 @@ describe("表示コンポーネントの回帰確認", () => {
     expect(before).toContain("予定開始まで");
     expect(before).toContain("セッションを開始");
     expect(before).not.toContain("実績クリア");
+    expect(before).not.toContain("セッションに戻る");
     const done = {
       ...fixture(),
       status: "ended" as const,
@@ -116,6 +118,40 @@ describe("表示コンポーネントの回帰確認", () => {
     const after = renderToStaticMarkup(<Dashboard {...props} state={done} />);
     expect(after).toContain("全セッションが終了しました");
     expect(after).toContain("実績クリア");
+    expect(after).toContain("最後のセッションに戻る");
+  });
+  it("先頭行では戻れず、2件目以降は中断中でも戻れ、編集時は無効になる", () => {
+    const s = fixture();
+    s.status = "running";
+    s.records = [{ id: "a", started: 0 }];
+    const props = {
+      state: s,
+      now: 1000,
+      editing: false,
+      onStart: noop,
+      onStep: noop,
+      onClear: noop,
+      onPause: noop,
+      onBack: noop,
+    };
+    expect(renderToStaticMarkup(<Dashboard {...props} />)).not.toContain(
+      "セッションに戻る",
+    );
+    s.records = [
+      { id: "a", started: 0, ended: 1000 },
+      { id: "b", started: 1000, pausedAt: 2000 },
+    ];
+    const html = renderToStaticMarkup(<Dashboard {...props} />);
+    expect(html).toContain("前セッションへ戻る");
+    expect(
+      html.match(/<button class="end previous-session"[^>]*>/)?.[0],
+    ).not.toContain("disabled");
+    const editing = renderToStaticMarkup(
+      <Dashboard {...props} editing={true} />,
+    );
+    expect(
+      editing.match(/<button class="end previous-session"[^>]*>/)?.[0],
+    ).toContain("disabled");
   });
   it("列順・実績の分表示・タイトルのエスケープを維持する", () => {
     const s = fixture();

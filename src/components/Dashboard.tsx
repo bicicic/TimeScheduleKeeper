@@ -8,6 +8,7 @@ interface Props {
   onStep: (finish?: boolean) => void;
   onClear: () => void;
   onPause: () => void;
+  onBack: () => void;
 }
 
 /** 実績から表示値だけを導出する。予定・実績の更新は親へ通知する。 */
@@ -19,6 +20,7 @@ export function Dashboard({
   onStep,
   onClear,
   onPause,
+  onBack,
 }: Props) {
   const record = state.records.at(-1);
   const paused = record?.pausedAt !== undefined;
@@ -123,15 +125,6 @@ export function Dashboard({
         </div>
       </div>
       <div className="dashboard-footer">
-        {state.status === "ended" && (
-          <button
-            className="end clear-results"
-            disabled={editing}
-            onClick={onClear}
-          >
-            実績クリア
-          </button>
-        )}
         {state.status !== "ended" && next ? (
           <button
             className="next-session"
@@ -183,10 +176,34 @@ export function Dashboard({
             セッションを完了
           </button>
         )}
-        {state.status === "running" && (
-          <button className="end" disabled={editing} onClick={onPause}>
-            {paused ? "再開" : "中断"}
-          </button>
+        {state.status !== "idle" && (
+          <div className="dashboard-controls">
+            {state.status === "ended" ? (
+              <button
+                className="end clear-results"
+                disabled={editing}
+                onClick={onClear}
+              >
+                実績クリア
+              </button>
+            ) : (
+              <button className="end" disabled={editing} onClick={onPause}>
+                {paused ? "再開" : "中断"}
+              </button>
+            )}
+            {(state.status === "ended" || state.records.length > 1) && (
+              <button
+                className="end previous-session"
+                disabled={editing}
+                onClick={onBack}
+              >
+                <span aria-hidden="true">← </span>
+                {state.status === "ended"
+                  ? "最後のセッションに戻る"
+                  : "前セッションへ戻る"}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </section>

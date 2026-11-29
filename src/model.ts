@@ -148,6 +148,27 @@ export function advance(state: State, now: number, finish = false): State {
     : { ...state, records: [...records, { id: next.id, started: now }] };
 }
 
+/** 直前の遷移を取り消す。離れていた時間は除外し、元の開始実績と経過を保つ。 */
+export function returnToPreviousSession(state: State, now: number): State {
+  if (state.status === "idle") return state;
+  const index = state.records.length - (state.status === "ended" ? 1 : 2);
+  const previous = state.records[index];
+  if (!previous || previous.ended === undefined) return state;
+  const paused = state.records.at(-1)?.pausedAt !== undefined;
+  const resumed: RecordEntry = {
+    ...previous,
+    ended: undefined,
+    pausedAt: paused ? now : undefined,
+    pausedMs: (previous.pausedMs ?? 0) + Math.max(0, now - previous.ended),
+  };
+  // 現在行以降の実績を取り消すため、次へ進む際は改めて開始時刻を記録する。
+  const { checkpointAt: _, ...rest } = state;
+  return {
+    ...rest,
+    status: "running",
+    records: [...state.records.slice(0, index), resumed],
+  };
+}
 /** 保存形式と実績の対応を検証して復元する。旧データの隙間は読み込み時のみ許容する。 */
 export function load(): { state: State; error: string } {
   try {
