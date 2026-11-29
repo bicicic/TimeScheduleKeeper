@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from "react";
 import { format, metrics, untilStart, type State } from "../model";
+import { shouldNotifyTimeUp, type CountdownSnapshot } from "../time-up";
 
 interface Props {
   state: State;
@@ -33,10 +35,39 @@ export function Dashboard({
   const next = state.sessions[currentIndex + 1];
   const waiting =
     state.status === "idle" && next ? untilStart(next, now) : null;
+  const sessionKey =
+    record && current ? `${record.id}:${record.started}` : null;
+  const remaining = times?.remaining ?? null;
+  const active = state.status === "running" && !paused;
+  const previousCountdown = useRef<CountdownSnapshot | null>(null);
+  const [flashSession, setFlashSession] = useState<string | null>(null);
+  useEffect(() => {
+    const countdown = { sessionKey, remaining, active };
+    if (shouldNotifyTimeUp(previousCountdown.current, countdown)) {
+      setFlashSession(sessionKey);
+    } else if (
+      !active ||
+      remaining !== 0 ||
+      previousCountdown.current?.sessionKey !== sessionKey
+    ) {
+      setFlashSession(null);
+    }
+    // 初回表示・再読み込み時の超過や、別セッションへの切り替えでは通知しない。
+    previousCountdown.current = countdown;
+  }, [sessionKey, remaining, active]);
+  const flashing = active && times?.over && flashSession === sessionKey;
   return (
     <section
-      className={`dashboard ${times?.over ? "overtime" : ""}`}
+      className={`dashboard ${times?.over ? "overtime" : ""} ${flashing ? "time-up-flash" : ""}`}
       aria-label="現在のセッション"
+      onAnimationEnd={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          event.animationName === "session-time-up"
+        ) {
+          setFlashSession(null);
+        }
+      }}
     >
       <div className="session-heading">
         <span className="eyebrow">
