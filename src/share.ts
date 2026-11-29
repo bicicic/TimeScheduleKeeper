@@ -9,7 +9,9 @@ import {
 
 const MAX_PAYLOAD = 64000;
 /** URLは外部入力として型・行数・連続性を検証し、内部IDや実績を受け入れない。 */
-export function readScheduleQuery(search: string): Session[] | null {
+export function readScheduleQuery(
+  search: string,
+): Pick<State, "name" | "sessions"> | null {
   const params = new URLSearchParams(search);
   if (!params.has("schedule")) return null;
   if (params.getAll("schedule").length !== 1)
@@ -39,7 +41,8 @@ export function readScheduleQuery(search: string): Session[] | null {
         Number.isInteger(minute) &&
         minute >= 0 &&
         minute <= 1439,
-    )
+    ) ||
+    (payload.n !== undefined && typeof payload.n !== "string")
   )
     throw new Error("短縮URLの予定データの形式が正しくありません。");
   const sessions: Session[] = payload.s.map((title: string, index: number) => ({
@@ -48,7 +51,7 @@ export function readScheduleQuery(search: string): Session[] | null {
   }));
   const candidate: State = {
     version: 1,
-    name: "イベント",
+    name: payload.n ?? "",
     date: localDate(),
     sessions,
     records: [],
@@ -56,9 +59,9 @@ export function readScheduleQuery(search: string): Session[] | null {
   };
   const errors = validate(candidate);
   if (errors.length) throw new Error(errors.join(" "));
-  return sessions;
+  return { name: candidate.name, sessions };
 }
-/** タイトルと予定時刻だけを共有し、現在のURLのパスや他のクエリーを維持する。 */
+/** イベント名・タイトル・予定時刻を共有し、URLのパスや他のクエリーを維持する。 */
 export function scheduleUrl(base: string, state: State): string {
   const errors = validate(state);
   if (errors.length) throw new Error(errors.join(" "));
@@ -70,6 +73,7 @@ export function scheduleUrl(base: string, state: State): string {
       ...state.sessions.map((s) => clockMinutes(s.end)),
     ],
     s: state.sessions.map((s) => s.title),
+    ...(state.name ? { n: state.name } : {}),
   });
   if (state.sessions.length > 500 || payload.length > MAX_PAYLOAD)
     throw new Error("URLに含める予定データが長すぎます。");
@@ -84,14 +88,14 @@ export function loadScheduleUrl(
   fallback: () => { state: State; error: string },
 ): { state: State; error: string; imported: boolean } {
   try {
-    const sessions = readScheduleQuery(search);
-    if (sessions)
+    const schedule = readScheduleQuery(search);
+    if (schedule)
       return {
         state: {
           version: 1,
-          name: "イベント",
+          name: schedule.name,
           date: localDate(),
-          sessions,
+          sessions: schedule.sessions,
           records: [],
           status: "idle",
         },
@@ -112,4 +116,28 @@ export function loadScheduleUrl(
       imported: false,
     };
   }
+}
+
+/** 入力された名前とURLをHTMLとして解釈させず、リンクの文字・属性として扱う。 */
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character]!,
+  );
+
+export function scheduleClipboardData(base: string, state: State) {
+  const text = scheduleUrl(base, state);
+  const name = state.name.trim();
+  const label = name ? `タイムスケジュール ：${name}` : "タイムスケジュール";
+  return {
+    text,
+    html: `<a href="${escapeHtml(text)}">${escapeHtml(label)}</a>`,
+  };
 }

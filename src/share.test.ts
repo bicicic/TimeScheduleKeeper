@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { loadScheduleUrl, readScheduleQuery, scheduleUrl } from "./share";
+import {
+  loadScheduleUrl,
+  readScheduleQuery,
+  scheduleClipboardData,
+  scheduleUrl,
+} from "./share";
 import type { State } from "./model";
 const state = (): State => ({
   version: 1,
-  name: "非共有",
+  name: "イベント 🎤",
   date: "2026-11-28",
   status: "ended",
   records: [{ id: "a", started: 1, ended: 2 }],
@@ -20,7 +25,9 @@ describe("予定表URL", () => {
     const url = new URL(
       scheduleUrl("https://example.com/repo/?other=1#top", s),
     );
-    const sessions = readScheduleQuery(url.search)!;
+    const schedule = readScheduleQuery(url.search)!;
+    const sessions = schedule.sessions;
+    expect(schedule.name).toBe(s.name);
     expect(
       sessions.map(({ title, start, end }) => ({ title, start, end })),
     ).toEqual(
@@ -30,7 +37,8 @@ describe("予定表URL", () => {
     expect(url.pathname).toBe("/repo/");
     expect(url.searchParams.get("other")).toBe("1");
     const payload = JSON.parse(url.searchParams.get("schedule")!);
-    expect(Object.keys(payload)).toEqual(["v", "t", "s"]);
+    expect(Object.keys(payload)).toEqual(["v", "t", "s", "n"]);
+    expect(payload.n).toBe(s.name);
     expect(payload.v).toBe(2);
     expect(payload.t).toEqual([600, 630, 660]);
     expect(payload.s).toEqual(s.sessions.map((session) => session.title));
@@ -94,6 +102,7 @@ it("有効なURLは保存済み予定と実績を置き換えて開始前にし�
   expect(result.state.status).toBe("idle");
   expect(calls).toBe(0);
   expect(result.state.sessions[0].title).toBe(previous.sessions[0].title);
+  expect(result.state.name).toBe(previous.name);
 });
 it("不正URLとクエリーなしでは保存済み予定・進行を維持する", () => {
   const previous = state();
@@ -142,13 +151,73 @@ describe("境界時刻による短縮URL", () => {
       ],
     };
     expect(
-      readScheduleQuery(
-        new URL(scheduleUrl("https://example.com/", s)).search,
-      )![0],
+      readScheduleQuery(new URL(scheduleUrl("https://example.com/", s)).search)!
+        .sessions[0],
     ).toMatchObject({
       title: s.sessions[0].title,
       start: "00:00",
       end: "23:59",
     });
+  });
+});
+
+describe("任意のイベント名とHTMLリンク", () => {
+  it.each(["", "　 "])(
+    "イベント名 %j は空欄でもURL生成・取り込みできる",
+    (name) => {
+      const s = { ...state(), name };
+      const url = new URL(scheduleUrl("https://example.com/", s));
+      expect(readScheduleQuery(url.search)?.name).toBe(name);
+      expect(scheduleClipboardData(url.href, s).html).toContain(
+        ">タイムスケジュール</a>",
+      );
+      if (!name)
+        expect(
+          JSON.parse(url.searchParams.get("schedule")!),
+        ).not.toHaveProperty("n");
+    },
+  );
+  it("名前のないv:2のURLはイベント名を空欄で取り込む", () => {
+    const search = query({ v: 2, t: [600, 610], s: ["講演"] });
+    const result = loadScheduleUrl(search, () => ({
+      state: state(),
+      error: "",
+    }));
+    expect(result.imported).toBe(true);
+    expect(result.state.name).toBe("");
+  });
+  it.each([null, 42, [], {}])(
+    "不正なイベント名 %j は既存の予定を維持する",
+    (name) => {
+      const previous = state();
+      const result = loadScheduleUrl(
+        query({ v: 2, t: [600, 610], s: ["講演"], n: name }),
+        () => ({ state: previous, error: "" }),
+      );
+      expect(result.imported).toBe(false);
+      expect(result.state).toBe(previous);
+      expect(result.error).not.toBe("");
+    },
+  );
+  it("HTMLはイベント名を表示するリンク、プレーンテキストは同じ予定表のURLになる", () => {
+    const s = state();
+    const data = scheduleClipboardData("https://example.com/?other=1", s);
+    expect(data.text).toBe(scheduleUrl("https://example.com/?other=1", s));
+    expect(data.html).toContain(">タイムスケジュール ：イベント 🎤</a>");
+    expect(data.html).toContain("&amp;schedule=");
+    expect(readScheduleQuery(new URL(data.text).search)?.name).toBe(s.name);
+    expect(data.text).not.toContain("<a");
+  });
+  it("イベント名にHTMLや引用符が含まれても文字列としてエスケープする", () => {
+    const name = "<img src=x onerror=\"alert(1)\"> & '講演'";
+    const data = scheduleClipboardData("https://example.com/?other=1", {
+      ...state(),
+      name,
+    });
+    expect(data.html).toContain(
+      "&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;講演&#39;",
+    );
+    expect(data.html).not.toContain("<img");
+    expect(readScheduleQuery(new URL(data.text).search)?.name).toBe(name);
   });
 });

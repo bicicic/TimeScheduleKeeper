@@ -39,7 +39,7 @@ export const newSession = (start = "10:00", end = "10:30"): Session => ({
 /** 初回利用・全データ初期化ではサンプルを入れず、空の予定表から始める。 */
 export const initial = (): State => ({
   version: 1,
-  name: "イベント",
+  name: "",
   date: localDate(),
   sessions: [],
   records: [],

@@ -22,7 +22,8 @@ import {
   type State,
 } from "./model";
 import "./style.css";
-import { loadScheduleUrl, scheduleUrl } from "./share";
+import { loadScheduleUrl, scheduleClipboardData } from "./share";
+import { writeScheduleClipboard } from "./clipboard";
 import { Dashboard } from "./components/Dashboard";
 import { ScheduleTable } from "./components/ScheduleTable";
 import { useRuntime } from "./use-runtime";
@@ -170,9 +171,9 @@ function App() {
   };
   const copySchedule = async () => {
     try {
-      const url = scheduleUrl(window.location.href, table);
+      const data = scheduleClipboardData(window.location.href, table);
       try {
-        await navigator.clipboard.writeText(url);
+        await writeScheduleClipboard(data);
         setShare("予定表のURLをコピーしました。");
       } catch {
         setShare(
@@ -285,6 +286,18 @@ function App() {
         )}
         {editing && (
           <>
+            <div className="event-name-field">
+              <label htmlFor="event-name">イベント名（任意）</label>
+              <input
+                id="event-name"
+                type="text"
+                value={draft.name}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  setDraft((current) => current && { ...current, name });
+                }}
+              />
+            </div>
             <p className="edit-note">
               {state.status === "running"
                 ? "タイマーは継続中です。現在の開始実績を保って変更を適用します。切り替え・前へ戻る・中断・再開・完了は編集を完了してから操作してください。"

@@ -353,6 +353,16 @@ input:disabled {
   padding: 0 27px;
   margin: 0 0 18px;
 }
+.event-name-field {
+  display: grid;
+  gap: 6px;
+  padding: 0 27px;
+  margin-bottom: 18px;
+}
+.event-name-field label {
+  font-size: 12px;
+  color: #6e8588;
+}
 .row-actions {
   display: flex;
   gap: 4px;
@@ -448,7 +458,8 @@ footer {
   table {
     min-width: 680px;
   }
-  .edit-note {
+  .edit-note,
+  .event-name-field {
     padding-inline: 16px;
   }
   .schedule {

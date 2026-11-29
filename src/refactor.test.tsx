@@ -8,6 +8,7 @@ import {
   KEY,
   load,
   metrics,
+  validate,
   startSession,
   timestamp,
   type State,
@@ -60,6 +61,16 @@ describe("共通の時刻変換と末尾追加", () => {
   });
 });
 describe("保存形式の互換性", () => {
+  it.each(["", "　 "])(
+    "イベント名 %j は空でも検証・保存・復元できる",
+    (name) => {
+      const s = { ...fixture(), name };
+      expect(validate(s)).toEqual([]);
+      vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(s) });
+      expect(load()).toEqual({ state: s, error: "" });
+      expect(initial().name).toBe("");
+    },
+  );
   it("保存済み実績をload経由で復元し、閉じていた時間を除外する", () => {
     const s = fixture(),
       started = timestamp(s.date, "10:00");
