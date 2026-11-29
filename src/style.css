@@ -292,8 +292,11 @@ td:first-child {
 th:nth-child(4) {
   width: 44%;
 }
-th:last-child {
+th:nth-child(5) {
   min-width: 160px;
+}
+th:last-child {
+  min-width: 100px;
 }
 td:last-child {
   padding-right: 27px;
@@ -683,7 +686,8 @@ main > footer {
   margin-top: 0;
 }
 
-.actual-range {
+.actual-range,
+.elapsed-time {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: #29444c;

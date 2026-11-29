@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import type { Session, State } from "../model";
+import { elapsedTime, format, type Session, type State } from "../model";
 import { TimeInput } from "./TimeInput";
 
 const clockFormatter = new Intl.DateTimeFormat("ja-JP", {
@@ -51,6 +51,7 @@ export const ScheduleTable = memo(function ScheduleTable({
             <th>終了時間</th>
             <th>セッションタイトル</th>
             <th>状態 / 操作</th>
+            <th>経過時間</th>
           </tr>
         </thead>
         <tbody>
@@ -153,6 +154,11 @@ export const ScheduleTable = memo(function ScheduleTable({
                       {i < currentIndex ? "スキップ" : "未開始"}
                     </span>
                   )}
+                </td>
+                <td className="elapsed-time">
+                  {r?.ended !== undefined
+                    ? format(elapsedTime(r, r.ended))
+                    : "—"}
                 </td>
               </tr>
             );

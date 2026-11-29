@@ -144,9 +144,68 @@ describe("表示コンポーネントの回帰確認", () => {
     );
     expect(html).toContain("10:01");
     expect(html).toContain("10:25");
+    expect(html).toContain('<td class="elapsed-time">24:00</td>');
+    expect(html.indexOf("状態 / 操作")).toBeLessThan(html.indexOf("経過時間"));
+    expect(html.match(/<th>/g)).toHaveLength(6);
     expect(html).toContain("講演 &lt;日本語&gt;");
     expect(html).not.toContain("開始 →");
   });
+  it.each([
+    { duration: 90000, pausedMs: undefined, expected: "01:30" },
+    { duration: 180000, pausedMs: 90000, expected: "01:30" },
+    { duration: 3661000, pausedMs: 0, expected: "01:01:01" },
+    { duration: 500, pausedMs: 0, expected: "00:00" },
+  ])(
+    "完了実績の経過時間を表示する（$duration ms、中断 $pausedMs ms）",
+    ({ duration, pausedMs, expected }) => {
+      const s = fixture();
+      const started = timestamp(s.date, "10:00");
+      s.records = [{ id: "a", started, ended: started + duration, pausedMs }];
+      s.status = "ended";
+      // 予定の持ち時間や編集状態によらず、計測済みの実績を表示する。
+      s.sessions[0].end = "10:05";
+      for (const editing of [false, true]) {
+        const html = renderToStaticMarkup(
+          <ScheduleTable
+            state={s}
+            sessions={s.sessions}
+            editing={editing}
+            onUpdate={noop}
+            onMove={noop}
+            onDelete={noop}
+            onInsert={noop}
+          />,
+        );
+        expect(html).toContain(`<td class="elapsed-time">${expected}</td>`);
+        expect(html).toContain('<td class="elapsed-time">—</td>');
+      }
+    },
+  );
+  it.each([false, true])(
+    "未完了の行に完了実績を表示しない（中断 %s）",
+    (paused) => {
+      const s = fixture();
+      const started = timestamp(s.date, "10:00");
+      s.status = "running";
+      s.records = [
+        { id: "a", started, ...(paused ? { pausedAt: started + 1000 } : {}) },
+      ];
+      const html = renderToStaticMarkup(
+        <ScheduleTable
+          state={s}
+          sessions={s.sessions}
+          editing={false}
+          onUpdate={noop}
+          onMove={noop}
+          onDelete={noop}
+          onInsert={noop}
+        />,
+      );
+      expect(html).toContain(paused ? "中断中" : "進行中");
+      expect(html).toContain("未開始");
+      expect(html.match(/<td class="elapsed-time">—<\/td>/g)).toHaveLength(2);
+    },
+  );
 });
 
 it("全データ初期化は空の予定表になり、再読み込みでもサンプルを復活させない", () => {

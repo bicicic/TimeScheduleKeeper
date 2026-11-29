@@ -74,6 +74,16 @@ export function validate(state: State, allowGaps = false): string[] {
   });
   return errors;
 }
+/** 中断・ページを閉じていた時間を除いた経過時間を、タイマーと完了実績で共用する。 */
+export function elapsedTime(record: RecordEntry, now: number): number {
+  return Math.max(
+    0,
+    (record.pausedAt ?? record.ended ?? now) -
+      record.started -
+      (record.pausedMs ?? 0),
+  );
+}
+
 /** 表示値はタイムスタンプから算出し、タイマーの呼び出し回数に依存しない。 */
 export function metrics(
   session: Session,
@@ -84,10 +94,7 @@ export function metrics(
   const at = record.ended ?? now;
   const duration =
     timestamp(date, session.end) - timestamp(date, session.start);
-  const elapsed = Math.max(
-    0,
-    (record.pausedAt ?? at) - record.started - (record.pausedMs ?? 0),
-  );
+  const elapsed = elapsedTime(record, now);
   const remaining = Math.max(0, duration - elapsed);
   return {
     startDelay: record.started - timestamp(date, session.start),
@@ -140,6 +147,7 @@ export function advance(state: State, now: number, finish = false): State {
     ? { ...state, records, status: "ended" }
     : { ...state, records: [...records, { id: next.id, started: now }] };
 }
+
 /** 保存形式と実績の対応を検証して復元する。旧データの隙間は読み込み時のみ許容する。 */
 export function load(): { state: State; error: string } {
   try {
