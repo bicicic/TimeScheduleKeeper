@@ -183,7 +183,7 @@
 
 ### 6.1. URLのデータ形式
 
-`schedule` クエリーに `URLSearchParams` でJSONを格納する。URL用の版は `v:2` のみを扱う。
+`schedule` クエリーには `z1.` と Base64URL を付けた DEFLATE 圧縮データを格納する。展開後は現行の短縮 JSON を使う。URL生成と圧縮・展開は Compression Streams API を使うため非同期である。
 
 ```json
 {
@@ -205,14 +205,15 @@
 
 ### 6.2. 外部入力の検証と取り込み
 
-- `readScheduleQuery` は `schedule` の重複、JSON、版、配列構造、型、件数、時刻範囲、正の持ち時間、連続性を検証する。
-- 件数は1〜500、時刻の分数は整数の0〜1439とする。JSON文字列の長さはJavaScriptの `length` で64,000以内とする。
+- `readScheduleQuery` は圧縮形式 `z1.` を展開し、`schedule` の重複、JSON、版、配列構造、型、件数、時刻範囲、正の持ち時間、連続性を検証する。既存の非圧縮 `v:2` JSON URLも読み込める。
+- 件数は1〜500、時刻の分数は整数の0〜1439とする。展開後JSONはJavaScriptの `length` で64,000以内、圧縮パラメーターは64,000文字以内とする。展開時にも64,000文字を超えないよう読み込みを打ち切る。
 - `loadScheduleUrl` は有効な予定を新しい `idle` 状態にし、保存済み実績を引き継がない。不正なら保存済み状態を読み、取り込みエラーと合わせて返す。
 - 保存成功後に `history.replaceState` で `schedule` だけを除去し、ほかのURL要素は保持する。
 
 ### 6.3. コピーするリンク
 
-- `scheduleUrl` は適用済み予定または下書きを検証し、既存の `schedule` だけを置き換えたURLを生成する。
+- `scheduleUrl` は適用済み予定または下書きを検証し、JSONをUTF-8でDEFLATE圧縮してBase64URL化し、`z1.` を付けて既存の `schedule` だけを置き換える。
+- 生成したURL全体は2,048文字以下に制限する。超過時はコピーを失敗として画面に理由を表示する。これはGitLab Pagesの既定URI上限に合わせた保守的な制限であり、すべての公開先の保証値ではない。
 - `scheduleClipboardData` はプレーンテキストのURLと、表示名付きの `<a>` 要素を作る。表示名にはイベント名の前後の空白を除いた値を使い、URLには保存されている名前を含める。
 - 名前とリンク先の `& < > " '` をエスケープし、入力をHTMLとして解釈させない。
 - `writeScheduleClipboard` は1つの `ClipboardItem` に `text/plain` と `text/html` のBlobを格納する。

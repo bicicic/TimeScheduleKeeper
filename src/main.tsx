@@ -32,11 +32,24 @@ import { isClockTime } from "./clock";
 /** 適用済み予定と下書きを分離し、ユーザー操作の確定を管理する。 */
 function App() {
   const [share, setShare] = useState("");
-  const [loaded] = useState(() =>
-    loadScheduleUrl(window.location.search, load),
-  );
+  const [loaded, setLoaded] = useState(() => {
+    const saved = load();
+    return { ...saved, imported: false, ready: false };
+  });
   const [state, setState] = useState(loaded.state);
   const [error, setError] = useState(loaded.error);
+  useEffect(() => {
+    let active = true;
+    void loadScheduleUrl(window.location.search, load).then((result) => {
+      if (!active) return;
+      setLoaded({ ...result, ready: true });
+      setState(result.state);
+      setError(result.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [pendingTime, setPendingTime] = useState<{
     id: string;
@@ -53,6 +66,7 @@ function App() {
     state,
     loaded.imported,
     setError,
+    loaded.ready,
   );
   const editing = draft !== null;
   const table = draft ?? state;
@@ -171,7 +185,7 @@ function App() {
   };
   const copySchedule = async () => {
     try {
-      const data = scheduleClipboardData(window.location.href, table);
+      const data = await scheduleClipboardData(window.location.href, table);
       try {
         await writeScheduleClipboard(data);
         setShare("予定表のURLをコピーしました。");

@@ -6,6 +6,7 @@ export function useRuntime(
   state: State,
   imported: boolean,
   onError: (message: string) => void,
+  ready = true,
 ) {
   const [now, setNow] = useState(Date.now());
   // Chromeの端数ピクセルと可視領域の差で、下部ボタンがはみ出ないようにする。
@@ -39,12 +40,13 @@ export function useRuntime(
       window.removeEventListener("resize", updateViewport);
       window.visualViewport?.removeEventListener("resize", updateViewport);
     };
-  }, []);
+  }, [ready]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
+    if (!ready) return;
     // 状態変更・定期保存・ページ離脱で同じ保存処理を使う。
     const save = () => {
       try {
@@ -74,6 +76,6 @@ export function useRuntime(
       clearInterval(timer);
       window.removeEventListener("pagehide", save);
     };
-  }, [state, imported, onError]);
+  }, [state, imported, onError, ready]);
   return { now, setNow, viewport };
 }

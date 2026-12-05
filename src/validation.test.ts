@@ -94,11 +94,11 @@ describe("不整合の検証一覧", () => {
         s.date = "2026-02-30";
       },
     ],
-  ] as const)("%s は適用・URLコピーの検証で拒否する", (_, mutate) => {
+  ] as const)("%s は適用・URLコピーの検証で拒否する", async (_, mutate) => {
     const s = fixture();
     mutate(s);
     expect(validate(s).length).toBeGreaterThan(0);
-    expect(() => scheduleUrl("https://example.com/", s)).toThrow();
+    await expect(scheduleUrl("https://example.com/", s)).rejects.toThrow();
   });
   it("未入力行のエラーは他のタイトルを直しても残り、修正後に消える", () => {
     const s = insertSessionBefore(fixture(), "b");
